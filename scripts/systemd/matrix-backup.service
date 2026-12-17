@@ -1,0 +1,7 @@
+[Unit]
+Description=Back up Synapse database, media and configs
+After=postgresql.service matrix-synapse.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/backup.sh

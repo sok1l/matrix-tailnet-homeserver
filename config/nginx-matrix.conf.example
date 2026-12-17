@@ -1,0 +1,59 @@
+# nginx site for a tailnet-only Synapse homeserver.
+# Copy to /etc/nginx/sites-available/matrix, symlink into sites-enabled,
+# then check with `sudo nginx -t` and `sudo systemctl reload nginx`.
+#
+# TLS certificate comes from `tailscale cert <machine>.<tailnet>.ts.net`.
+# Tailscale certificates expire after 90 days: rerun `tailscale cert`
+# and reload nginx before then (see scripts/renew-cert.sh).
+
+# Plain HTTP: redirect everything to HTTPS.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name <machine>.<tailnet>.ts.net;
+
+    return 301 https://$host$request_uri;
+}
+
+# HTTPS for clients (443) and federation (8448).
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+
+    # Federation port. Remove these two lines and the
+    # /.well-known/matrix/server block if you never federate.
+    listen 8448 ssl default_server;
+    listen [::]:8448 ssl default_server;
+
+    http2 on;
+    server_name <machine>.<tailnet>.ts.net;
+
+    ssl_certificate     /var/lib/tailscale/certs/<machine>.<tailnet>.ts.net.crt;
+    ssl_certificate_key /var/lib/tailscale/certs/<machine>.<tailnet>.ts.net.key;
+
+    # Client and federation APIs. Only /_synapse/client is exposed;
+    # the admin API (/_synapse/admin) stays reachable from localhost only.
+    location ~ ^(/_matrix|/_synapse/client) {
+        proxy_pass http://127.0.0.1:8009;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Host $host;
+        proxy_http_version 1.1;
+
+        # Matches Synapse's default max_upload_size.
+        client_max_body_size 50M;
+    }
+
+    # Client discovery: lets Element find the server from the bare name.
+    location = /.well-known/matrix/client {
+        default_type application/json;
+        add_header Access-Control-Allow-Origin *;
+        return 200 '{"m.homeserver": {"base_url": "https://<machine>.<tailnet>.ts.net"}}';
+    }
+
+    # Federation discovery.
+    location = /.well-known/matrix/server {
+        default_type application/json;
+        return 200 '{"m.server": "<machine>.<tailnet>.ts.net:8448"}';
+    }
+}

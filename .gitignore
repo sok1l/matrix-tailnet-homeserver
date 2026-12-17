@@ -1,0 +1,12 @@
+# Never commit real configs or secrets
+*.yaml
+!*.yaml.example
+*.conf
+!*.conf.example
+*.key
+*.crt
+*.pem
+*.signing.key
+*.dump
+*.tar.gz
+.env

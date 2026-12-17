@@ -1,0 +1,79 @@
+# Synapse configuration for a private, tailnet-only homeserver (Debian package).
+#
+# YAML is indentation-sensitive: keep list and dictionary items aligned.
+# Full option reference:
+# https://element-hq.github.io/synapse/latest/usage/configuration/config_documentation.html
+#
+# Copy to /etc/matrix-synapse/homeserver.yaml and replace every <placeholder>.
+#
+# The Debian package also reads /etc/matrix-synapse/conf.d/:
+#   server_name.yaml   server_name: <machine>.<tailnet>.ts.net
+#   report_stats.yaml  report_stats: false   (private server: no usage stats)
+# Set server_name in conf.d only. It cannot be changed after first start,
+# because it becomes part of every user ID (@you:<machine>.<tailnet>.ts.net).
+
+# --- Identity -----------------------------------------------------------------
+
+# The URL clients use. nginx terminates TLS here with the `tailscale cert` certificate.
+public_baseurl: "https://<machine>.<tailnet>.ts.net/"
+
+pid_file: "/var/run/matrix-synapse.pid"
+
+# --- Listener -----------------------------------------------------------------
+
+# Plain HTTP on localhost only. Clients never reach this port directly:
+# Element -> Tailscale -> nginx (TLS on 443) -> 127.0.0.1:8009.
+listeners:
+  - port: 8009              # 8008 was already taken on this host
+    tls: false
+    type: http
+    x_forwarded: true       # trust X-Forwarded-For from nginx
+    bind_addresses: ["127.0.0.1"]
+    resources:
+      - names: [client, federation]
+        compress: false
+
+# --- Privacy (private server) -------------------------------------------------
+
+enable_registration: false                  # create users with register_new_matrix_user
+allow_public_rooms_over_federation: false
+allow_public_rooms_without_auth: false
+
+# Outbound requests (federation, URL previews) may not reach private ranges.
+ip_range_blocklist:
+  - "127.0.0.0/8"
+  - "10.0.0.0/8"
+  - "172.16.0.0/12"
+  - "192.168.0.0/16"
+  # - "100.64.0.0/10"       # Tailscale range: block only if you never federate with other tailnet servers
+  - "169.254.0.0/16"
+  - "::1/128"
+  - "fe80::/10"
+  - "fc00::/7"
+
+# --- Database -----------------------------------------------------------------
+
+database:
+  name: psycopg2
+  args:
+    user: "synapse_user"
+    password: "<database-password>"
+    database: "synapse"
+    host: "localhost"
+    cp_min: 5
+    cp_max: 10
+
+# --- Storage and keys ---------------------------------------------------------
+
+log_config: "/etc/matrix-synapse/log.yaml"
+media_store_path: "/var/lib/matrix-synapse/media"
+signing_key_path: "/etc/matrix-synapse/homeserver.signing.key"
+
+trusted_key_servers:
+  - server_name: "matrix.org"
+
+# Needed by register_new_matrix_user. Generate with: openssl rand -hex 32
+registration_shared_secret: "<random-secret>"
+
+# Signs login-related tokens. Use a different random value: openssl rand -hex 32
+macaroon_secret_key: "<another-random-secret>"
